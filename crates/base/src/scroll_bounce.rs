@@ -2569,11 +2569,18 @@ mod tests {
                 let outer_origin = outer.bounds().origin.y;
                 let (_, child_origin, stretch) = child_geometry(&child, cx);
                 assert_eq!(stretch, px(0.));
-                packets(
-                    cx,
-                    150.,
-                    &[(0., TouchPhase::Started), (30., TouchPhase::Moved)],
-                );
+                if matches!(kind, Participant::Input) {
+                    // 滚轮位于可滚动的输入框中时，输入框会接管边界滚动。
+                    // 这次移动转到输入框上方，验证前一个未移动的开始事件不残留接管状态。
+                    packets(cx, 150., &[(0., TouchPhase::Started)]);
+                    packets(cx, 50., &[(30., TouchPhase::Moved)]);
+                } else {
+                    packets(
+                        cx,
+                        150.,
+                        &[(0., TouchPhase::Started), (30., TouchPhase::Moved)],
+                    );
+                }
                 paint(cx);
                 let (offset, child_top, stretch) = child_geometry(&child, cx);
                 assert_eq!(outer.offset().y, px(0.));
@@ -2600,7 +2607,12 @@ mod tests {
                     let (outer, child, cx) = participant(&mut app, kind);
                     let outer_origin = outer.bounds().origin.y;
                     let (_, child_origin, _) = child_geometry(&child, cx);
-                    swipe(cx, 30., TouchPhase::Started);
+                    if matches!(kind, Participant::Input) {
+                        packets(cx, 50., &[(30., TouchPhase::Started)]);
+                        paint(cx);
+                    } else {
+                        swipe(cx, 30., TouchPhase::Started);
+                    }
                     assert!(outer.bounds().origin.y > outer_origin);
                     swipe(cx, 0., terminal);
                     settle(cx);

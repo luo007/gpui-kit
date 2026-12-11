@@ -389,6 +389,26 @@ impl TabGroup {
     /// Zooming *out* is never refused: a group that became unzoomable while
     /// zoomed still has to be able to give the dock back.
     pub(crate) fn set_zoomed(&mut self, zoomed: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_zoomed_inner(zoomed, true, window, cx);
+    }
+
+    /// 供所属 DockArea 同步缩放标志，不回发 `ZoomIn` / `ZoomOut` 事件，避免同批切换在 `flush_effects` 中无限往复。
+    pub(crate) fn set_zoomed_from_area(
+        &mut self,
+        zoomed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_zoomed_inner(zoomed, false, window, cx);
+    }
+
+    fn set_zoomed_inner(
+        &mut self,
+        zoomed: bool,
+        emit_event: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.zoomed == zoomed {
             return;
         }
@@ -398,11 +418,13 @@ impl TabGroup {
         }
 
         self.zoomed = zoomed;
-        cx.emit(if zoomed {
-            TabGroupEvent::ZoomIn
-        } else {
-            TabGroupEvent::ZoomOut
-        });
+        if emit_event {
+            cx.emit(if zoomed {
+                TabGroupEvent::ZoomIn
+            } else {
+                TabGroupEvent::ZoomOut
+            });
+        }
 
         // Delivered outside this update so a `set_zoomed` handler may call
         // back into the group. The old `TabPanel` sent this to itself, where
@@ -716,7 +738,11 @@ impl Render for TabGroup {
                     // tabs with no content and must claim no space at all.
                     .flex()
                     .flex_col()
-                    .when(!context.is_collapsed(), |this| this.flex_1())
+                    .when(
+                        !context.is_collapsed()
+                            || renderer.keep_content_while_collapsed(&context, cx),
+                        |this| this.flex_1(),
+                    )
                     // A flex item's `min-height` is `auto`, so a column that
                     // grows to fill the group is still floored by the height
                     // its content wants. A panel holding a virtualized list
@@ -752,6 +778,10 @@ impl Render for TabGroup {
                     .when_some(indicator, |this, indicator| {
                         this.children(renderer.render_drop_indicator(indicator, window, cx))
                     }),
+            )
+            .when_some(
+                renderer.render_frame_overlay(&context, window, cx),
+                |this, overlay| this.child(overlay),
             )
     }
 }
@@ -959,6 +989,23 @@ pub trait TabGroupRenderer: 'static {
         cx: &mut App,
     ) -> Option<AnyElement> {
         None
+    }
+
+    /// Optional overlay painted above the tab bar and active panel content
+    /// (for example, a corner mask matching the frame's rounded border).
+    fn render_frame_overlay(
+        &self,
+        group: &TabGroupContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        None
+    }
+
+    /// Retain content flex growth while a collapsed dock is still animating shut,
+    /// so the outer frame can clip full-size panel content cleanly.
+    fn keep_content_while_collapsed(&self, group: &TabGroupContext, cx: &App) -> bool {
+        false
     }
 }
 

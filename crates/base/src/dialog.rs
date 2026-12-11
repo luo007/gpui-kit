@@ -94,6 +94,10 @@ pub fn init(cx: &mut App) {
 }
 
 impl Dialog {
+    pub fn keyboard_confirm(mut self, enabled: bool) -> Self {
+        self.keyboard_confirm = enabled;
+        self
+    }
     pub fn on_ok(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) -> bool + 'static,
@@ -129,6 +133,7 @@ pub struct Dialog {
     accessibility_description: Option<SharedString>,
     layer: usize,
     keyboard: bool,
+    keyboard_confirm: bool,
     overlay_closable: bool,
     topmost: bool,
     dismiss_below_y: Pixels,
@@ -432,6 +437,7 @@ impl Dialog {
             accessibility_description: None,
             layer: 0,
             keyboard: true,
+            keyboard_confirm: true,
             overlay_closable: true,
             topmost: true,
             dismiss_below_y: px(0.),
@@ -612,6 +618,10 @@ impl RenderOnce for Dialog {
                             }
                         })
                         .on_action(move |_: &Confirm, window, cx| {
+                            if !self.keyboard_confirm {
+                                cx.stop_propagation();
+                                return;
+                            }
                             let event = ClickEvent::default();
                             if confirm(&event, window, cx) {
                                 request_open_change(

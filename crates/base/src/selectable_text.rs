@@ -289,12 +289,14 @@ impl Element for SelectableText {
         cx: &mut App,
     ) {
         let layout = self.styled_text.layout().clone();
+        #[cfg(not(feature = "gpui-fast"))]
+        let painted_text = layout.truncated_text().unwrap_or_else(|| self.text.clone());
+        #[cfg(feature = "gpui-fast")]
+        let painted_text = self.text.clone();
         let copy_text_before = handle.projected_copy_text(cx);
         let projection = handle.update_runs(
-            &[
-                TextSelectionRun::new(self.text.clone(), layout.clone(), bounds)
-                    .with_document_order(self.document_order),
-            ],
+            &[TextSelectionRun::new(painted_text, layout.clone(), bounds)
+                .with_document_order(self.document_order)],
             cx,
         );
         if copy_text_before != handle.projected_copy_text(cx) {

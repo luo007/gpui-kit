@@ -111,6 +111,7 @@ pub struct DockArea {
 
     locked: bool,
     zoomed: Option<Zoomed>,
+    full_width_bottom: bool,
     focus_handle: FocusHandle,
     renderer: Rc<dyn DockAreaRenderer>,
 }
@@ -143,6 +144,7 @@ impl DockArea {
             panels: HashMap::new(),
             locked: false,
             zoomed: None,
+            full_width_bottom: false,
             focus_handle: cx.focus_handle(),
             renderer: Rc::new(BareDockArea),
         }
@@ -154,6 +156,14 @@ impl DockArea {
     pub fn with_renderer(mut self, renderer: Rc<dyn DockAreaRenderer>) -> Self {
         self.renderer = renderer;
         self
+    }
+
+    /// 将底部停靠区放在左右侧栏和中心区域的下方。
+    pub fn set_full_width_bottom(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.full_width_bottom != enabled {
+            self.full_width_bottom = enabled;
+            cx.notify();
+        }
     }
 
     pub fn id(&self) -> SharedString {
@@ -211,6 +221,11 @@ impl DockArea {
     pub fn is_empty(&self, placement: DockPlacement, cx: &App) -> bool {
         self.layout(placement)
             .is_none_or(|tree| !self.is_node_visible(tree.root(), cx))
+    }
+
+    /// Reconcile cached groups and splits after host-owned `Panel::visible` state changed.
+    pub fn refresh_visibility(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reconcile(window, cx);
     }
 
     /// Lock the layout against rearranging. Resizing stays available.
@@ -353,11 +368,15 @@ impl DockArea {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let min_dock = self
+            .renderer
+            .min_dock_extent(placement, cx)
+            .max(PANEL_MIN_SIZE);
         if let Some(pane) = self.docks.get_mut(&placement) {
             let previous = pane.dock.size();
             let had_live_size = pane.dock.live_size().is_some();
             pane.dock.set_live_size(None);
-            pane.dock.set_size(size);
+            pane.dock.set_size_with_min(size, min_dock);
             if pane.dock.size() == previous && !had_live_size {
                 return;
             }
@@ -476,6 +495,16 @@ impl DockArea {
         cx: &mut Context<Self>,
     ) {
         self.remove_panel_id(PanelId::from(panel.entity_id()), window, cx);
+    }
+
+    /// Remove a panel by its retained [`PanelId`], telling it that it was removed.
+    pub fn remove_panel_by_id(
+        &mut self,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.remove_panel_id(panel, window, cx);
     }
 
     /// Move a panel to a new home. The panel never leaves the dock, so it is
@@ -793,7 +822,7 @@ impl DockArea {
                     return false;
                 };
                 group.update(cx, |group, cx| {
-                    group.set_zoomed(zoom_in, window, cx);
+                    group.set_zoomed_from_area(zoom_in, window, cx);
                     group.is_zoomed() == zoom_in
                 })
             }
@@ -1078,6 +1107,12 @@ impl DockArea {
         self.groups.retain(|node, _| live_nodes.contains(node));
         self.splits.retain(|node, _| live_nodes.contains(node));
 
+        let departed_ids: Vec<PanelId> = self
+            .panels
+            .keys()
+            .copied()
+            .filter(|panel| !live_panels.contains(panel))
+            .collect();
         let departed: Vec<Arc<dyn PanelView>> = self
             .panels
             .iter()
@@ -1085,6 +1120,9 @@ impl DockArea {
             .map(|(_, view)| view.clone())
             .collect();
         self.panels.retain(|panel, _| live_panels.contains(panel));
+        if !departed_ids.is_empty() {
+            self.renderer.on_panels_pruned(&departed_ids, cx);
+        }
 
         // A zoomed container fills the whole area, so one that has just left
         // the dock would otherwise keep filling it with nothing behind it.
@@ -1303,9 +1341,9 @@ impl DockArea {
     /// Resize one dock from a pointer position, clamped so neither this dock
     /// nor the one opposite is squeezed below its minimum.
     ///
-    /// A collapsible bottom dock is the exception: it follows the pointer
-    /// below the minimum down to its closed strip, so closing it by drag is
-    /// one continuous motion. That size is only shown, and
+    /// A collapsible dock (left, right or bottom) follows the pointer below
+    /// the minimum down to its closed strip, so closing it by drag is one
+    /// continuous motion. That size is only shown, and
     /// [`Self::end_dock_resize`] settles it on release.
     fn resize_dock(
         &mut self,
@@ -1315,31 +1353,57 @@ impl DockArea {
         cx: &mut Context<Self>,
     ) {
         let opposite = match placement {
-            DockPlacement::Left => self.dock_size(DockPlacement::Right),
-            DockPlacement::Right => self.dock_size(DockPlacement::Left),
+            DockPlacement::Left => Some(DockPlacement::Right),
+            DockPlacement::Right => Some(DockPlacement::Left),
             _ => None,
-        };
+        }
+        // A skin may retain an edge tab strip for a closed region. Reserve
+        // that actual extent, not the region's saved expanded width.
+        .filter(|opposite| !self.is_empty(*opposite, cx))
+        .and_then(|opposite| {
+            self.docks.get(&opposite).map(|pane| {
+                if pane.dock.is_open() {
+                    pane.dock.size()
+                } else {
+                    self.renderer
+                        .collapsed_dock_extent(opposite, cx)
+                        .max(px(0.))
+                }
+            })
+        });
+        let min_dock = self
+            .renderer
+            .min_dock_extent(placement, cx)
+            .max(PANEL_MIN_SIZE);
+        let min_center = self
+            .renderer
+            .min_center_extent(placement, self.bounds, cx)
+            .max(PANEL_MIN_SIZE);
         // Sizing reads the pointer against the edge the dock physically sits on.
         let sizing = DockSizing::new(placement.physical(crate::LayoutDirection::global(cx)))
             .with_area_bounds(self.bounds)
-            .with_opposite_dock_size(opposite.unwrap_or(px(0.)));
+            .with_opposite_dock_size(opposite.unwrap_or(px(0.)))
+            .with_min_dock_size(min_dock)
+            .with_min_center_size(min_center);
         let size = sizing
             .size_from_pointer(pointer)
             .min(sizing.clamp(Pixels::MAX));
 
-        let strip = self.renderer.closed_dock_extent(placement);
+        let closed_extent = self
+            .renderer
+            .collapsed_dock_extent(placement, cx)
+            .max(px(0.));
         let Some(pane) = self.docks.get_mut(&placement) else {
             return;
         };
         let was_open = pane.dock.is_open();
-        if placement == DockPlacement::Bottom && pane.dock.is_collapsible() && size < PANEL_MIN_SIZE
-        {
-            pane.dock.set_open(size > strip);
-            pane.dock.set_live_size(Some(size.max(strip)));
+        if placement != DockPlacement::Center && pane.dock.is_collapsible() && size < min_dock {
+            pane.dock.set_open(size > closed_extent);
+            pane.dock.set_live_size(Some(size.max(closed_extent)));
         } else {
             pane.dock.set_open(true);
             pane.dock.set_live_size(None);
-            pane.dock.set_size(size);
+            pane.dock.set_size_with_min(size, min_dock);
         }
         if pane.dock.is_open() != was_open {
             self.reconcile(window, cx);
@@ -1355,7 +1419,14 @@ impl DockArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let strip = self.renderer.closed_dock_extent(placement);
+        let closed_extent = self
+            .renderer
+            .collapsed_dock_extent(placement, cx)
+            .max(px(0.));
+        let min_dock = self
+            .renderer
+            .min_dock_extent(placement, cx)
+            .max(PANEL_MIN_SIZE);
         let Some(pane) = self.docks.get_mut(&placement) else {
             return;
         };
@@ -1364,9 +1435,9 @@ impl DockArea {
         };
         pane.dock.set_live_size(None);
 
-        let open = size >= (strip + PANEL_MIN_SIZE) / 2.;
+        let open = size >= (closed_extent + min_dock) / 2.;
         if open {
-            pane.dock.set_size(PANEL_MIN_SIZE);
+            pane.dock.set_size_with_min(min_dock, min_dock);
         }
         if pane.dock.is_open() != open {
             pane.dock.set_open(open);
@@ -1480,29 +1551,54 @@ impl DockArea {
         }
     }
 
-    fn render_dock(
+    fn compute_dock_slot(
         &self,
         placement: DockPlacement,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<AnyElement> {
-        let pane = self.docks.get(&placement)?;
-        let dock = self.dock_context(placement, &pane.dock);
-
-        // A closed dock keeps what the renderer asks for: by default nothing
-        // at the sides and a strip at the bottom so its tab bar stays
-        // clickable. Nothing is drawn
-        // for a dock with no extent, and the renderer is not asked for chrome
-        // nobody can see.
-        let size = if dock.is_open() {
-            dock.size()
-        } else {
-            self.renderer.closed_dock_extent(placement)
+    ) -> DockFrameSlot {
+        let Some(pane) = self.docks.get(&placement) else {
+            return DockFrameSlot::default();
         };
+        if !self.is_node_visible(pane.tree.root(), cx) {
+            return DockFrameSlot::default();
+        }
+        let collapsed = self
+            .renderer
+            .collapsed_dock_extent(placement, cx)
+            .max(px(0.));
+        let expanded_size = pane.dock.live_size().unwrap_or(pane.dock.size());
+        let probe = self.dock_context(placement, &pane.dock, expanded_size, collapsed);
+        let presented_size = self
+            .renderer
+            .presented_dock_extent(&probe, collapsed, window, cx)
+            .max(px(0.));
+        DockFrameSlot {
+            visible: true,
+            open: pane.dock.is_open(),
+            expanded_size,
+            collapsed_size: collapsed,
+            presented_size,
+        }
+    }
+
+    fn render_dock_with_slot(
+        &self,
+        placement: DockPlacement,
+        slot: DockFrameSlot,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        if !slot.visible {
+            return None;
+        }
+        let pane = self.docks.get(&placement)?;
+        let size = slot.presented_size;
+        if size <= px(0.) && pane.dock.live_size().is_none() {
+            return Some(div().into_any_element());
+        }
+        let dock = self.dock_context(placement, &pane.dock, size, slot.collapsed_size);
         if size <= px(0.) {
-            if pane.dock.live_size().is_none() {
-                return Some(div().into_any_element());
-            }
             // Keep the renderer's dock chrome mounted while a resize drag is in
             // progress so window-level resize trackers still receive pointer
             // moves back up and the releasing mouse-up.
@@ -1511,6 +1607,11 @@ impl DockArea {
                 .render_dock(&dock, Empty.into_any_element(), window, cx);
             return Some(dock_frame(&dock, px(0.)).child(chrome).into_any_element());
         }
+        let target = if slot.open {
+            slot.expanded_size
+        } else {
+            slot.collapsed_size
+        };
 
         let content = self.render_node(pane.tree.root(), window, cx);
         // The box is applied here rather than left to the renderer, and that is
@@ -1522,15 +1623,43 @@ impl DockArea {
         // chrome hook, so a renderer that draws nothing at all still gets a
         // dock that is the right shape.
         let chrome = self.renderer.render_dock(&dock, content, window, cx);
-        Some(dock_frame(&dock, size).child(chrome).into_any_element())
+        let frame = dock_frame(&dock, size);
+        if size == target {
+            return Some(frame.child(chrome).into_any_element());
+        }
+        // 展开与收起过渡都只移动裁剪边缘，正文和图标轨始终按展开尺寸排版。
+        let layout_size = if slot.shows_expanded() {
+            slot.expanded_size
+        } else {
+            slot.collapsed_size
+        };
+        let physical_edge = placement.physical(crate::LayoutDirection::global(cx));
+        let anchored =
+            dock_frame(&dock, layout_size)
+                .absolute()
+                .map(|chrome| match physical_edge {
+                    DockPlacement::Left => chrome.top_0().left_0(),
+                    DockPlacement::Right => chrome.top_0().right_0(),
+                    DockPlacement::Bottom => chrome.top_0().left_0(),
+                    DockPlacement::Center => chrome,
+                });
+        Some(frame.child(anchored.child(chrome)).into_any_element())
     }
 
-    fn dock_context(&self, placement: DockPlacement, dock: &Dock) -> DockContext {
+    fn dock_context(
+        &self,
+        placement: DockPlacement,
+        dock: &Dock,
+        presented_size: Pixels,
+        collapsed_size: Pixels,
+    ) -> DockContext {
         let area = self.this.clone();
 
         DockContext {
             placement,
             size: dock.live_size().unwrap_or(dock.size()),
+            presented_size,
+            collapsed_size,
             open: dock.is_open(),
             collapsible: dock.is_collapsible(),
             on_toggle: {
@@ -1566,6 +1695,17 @@ impl Render for DockArea {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let area = cx.entity();
         let renderer = self.renderer.clone();
+        let zoomed = self.zoomed_view();
+        let slots = if zoomed.is_some() {
+            [DockFrameSlot::default(); 3]
+        } else {
+            [
+                self.compute_dock_slot(DockPlacement::Left, window, cx),
+                self.compute_dock_slot(DockPlacement::Right, window, cx),
+                self.compute_dock_slot(DockPlacement::Bottom, window, cx),
+            ]
+        };
+        renderer.begin_frame(zoomed.is_some(), slots, window, cx);
 
         renderer
             .frame(window, cx)
@@ -1585,34 +1725,40 @@ impl Render for DockArea {
                 area.update(cx, |area, _| area.bounds = bounds);
             })
             .track_focus(&self.focus_handle)
-            .map(|frame| match self.zoomed_view() {
+            .map(|frame| match zoomed {
                 Some(view) => frame.child(view),
-                None => frame
-                    .when_some(
-                        self.render_dock(DockPlacement::Left, window, cx),
-                        ParentElement::child,
-                    )
-                    .child(
-                        renderer
-                            .center_frame(window, cx)
-                            // Same reason as the frame above: the centre is
-                            // whatever the side docks leave, in a column with
-                            // the bottom dock. Without this it is neither, and
-                            // shrinks to its content.
-                            .flex()
-                            .flex_1()
-                            .flex_col()
-                            .overflow_hidden()
-                            .child(self.render_node(self.center.root(), window, cx))
-                            .when_some(
-                                self.render_dock(DockPlacement::Bottom, window, cx),
-                                ParentElement::child,
-                            ),
-                    )
-                    .when_some(
-                        self.render_dock(DockPlacement::Right, window, cx),
-                        ParentElement::child,
-                    ),
+                None => {
+                    let left =
+                        self.render_dock_with_slot(DockPlacement::Left, slots[0], window, cx);
+                    let right =
+                        self.render_dock_with_slot(DockPlacement::Right, slots[1], window, cx);
+                    let mut bottom =
+                        self.render_dock_with_slot(DockPlacement::Bottom, slots[2], window, cx);
+                    let mut center = renderer
+                        .center_frame(window, cx)
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_col()
+                        .overflow_hidden()
+                        .child(self.render_node(self.center.root(), window, cx));
+                    if !self.full_width_bottom {
+                        center = center.when_some(bottom.take(), ParentElement::child);
+                    }
+                    let row = div()
+                        .flex_row_dir(cx)
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .when_some(left, ParentElement::child)
+                        .child(center)
+                        .when_some(right, ParentElement::child);
+                    frame
+                        .flex_col()
+                        .child(row)
+                        .when_some(bottom, ParentElement::child)
+                }
             })
     }
 }
@@ -1838,12 +1984,37 @@ impl Render for PlaceholderPanel {
 type DockToggleHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 type DockResizeHandler = Rc<dyn Fn(Point<Pixels>, &mut Window, &mut App)>;
 
+/// Per-frame snapshot of one outer dock slot, supplied to
+/// [`DockAreaRenderer::begin_frame`] before any dock or center frame is rendered.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DockFrameSlot {
+    pub visible: bool,
+    pub open: bool,
+    pub expanded_size: Pixels,
+    pub collapsed_size: Pixels,
+    pub presented_size: Pixels,
+}
+
+impl DockFrameSlot {
+    /// Whether this dock currently occupies non-zero layout space.
+    pub fn occupies_space(self) -> bool {
+        self.visible && self.presented_size > px(0.)
+    }
+
+    /// Whether this dock should paint expanded chrome (open or animating shut).
+    pub fn shows_expanded(self) -> bool {
+        self.visible && (self.open || self.presented_size > self.collapsed_size)
+    }
+}
+
 /// What a skin needs to draw one dock, and the callbacks it invokes rather
 /// than reimplementing the open/close and clamping behavior.
 #[derive(Clone)]
 pub struct DockContext {
     placement: DockPlacement,
     size: Pixels,
+    presented_size: Pixels,
+    collapsed_size: Pixels,
     open: bool,
     collapsible: bool,
     on_toggle: DockToggleHandler,
@@ -1862,8 +2033,24 @@ impl DockContext {
         self.size
     }
 
+    /// The extent currently presented for this frame (may sit between collapsed
+    /// and expanded sizes during a transition).
+    pub fn presented_size(&self) -> Pixels {
+        self.presented_size
+    }
+
+    /// The closed navigation extent for this dock.
+    pub fn collapsed_size(&self) -> Pixels {
+        self.collapsed_size
+    }
+
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// Whether expanded chrome should be rendered (open or mid-collapse transition).
+    pub fn shows_expanded(&self) -> bool {
+        self.open || self.presented_size > self.collapsed_size
     }
 
     pub fn is_collapsible(&self) -> bool {
@@ -1924,6 +2111,57 @@ pub fn dock_frame(dock: &DockContext, size: Pixels) -> Div {
 /// [`DockContext::resize_to`].
 #[allow(unused_variables)]
 pub trait DockAreaRenderer: 'static {
+    /// Minimum expanded extent allowed when resizing or sizing this dock.
+    fn min_dock_extent(&self, placement: DockPlacement, _cx: &App) -> Pixels {
+        PANEL_MIN_SIZE
+    }
+
+    /// Minimum center extent preserved while resizing this dock.
+    fn min_center_extent(
+        &self,
+        placement: DockPlacement,
+        area: Bounds<Pixels>,
+        _cx: &App,
+    ) -> Pixels {
+        PANEL_MIN_SIZE
+    }
+
+    /// Called once per frame after presented extents are sampled and before
+    /// `frame`, `render_dock` or `center_frame` execute.
+    fn begin_frame(
+        &self,
+        zoomed: bool,
+        docks: [DockFrameSlot; 3],
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+    }
+
+    /// Called after reconcile prunes panels that left the dock area.
+    fn on_panels_pruned(&self, panels: &[PanelId], cx: &mut App) {}
+
+    /// Space retained for a closed region's navigation. Existing renderers
+    /// keep the original bottom strip / zero-width sides by default. This
+    /// is also reserved when resizing the opposite region.
+    fn collapsed_dock_extent(&self, placement: DockPlacement, _cx: &App) -> Pixels {
+        self.closed_dock_extent(placement)
+    }
+
+    /// 显示尺寸可在开关目标之间过渡，不影响停靠状态、面板布局或存盘尺寸。
+    fn presented_dock_extent(
+        &self,
+        dock: &DockContext,
+        collapsed: Pixels,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Pixels {
+        if dock.is_open() {
+            dock.size()
+        } else {
+            collapsed
+        }
+    }
+
     /// The area's outer frame, which base records its bounds on.
     /// Appearance only. The area is laid out as a row around whatever this
     /// returns, because that is what makes a dock a column beside the centre
@@ -2067,7 +2305,7 @@ impl DockArea {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{TestAppContext, VisualTestContext};
+    use gpui::{TestAppContext, VisualTestContext, point, size};
 
     use std::{
         cell::{Cell, RefCell},
@@ -2149,6 +2387,92 @@ mod tests {
             1,
             "only an effective size change is persisted"
         );
+    }
+
+    fn assert_side_resize_with_opposite(
+        opposite_open: bool,
+        opposite_content: Option<bool>,
+        expected_size: Pixels,
+        cx: &mut TestAppContext,
+    ) {
+        let (area, cx) = setup(cx);
+        for (placement, opposite, pointer_x) in [
+            (DockPlacement::Left, DockPlacement::Right, 305.),
+            (DockPlacement::Right, DockPlacement::Left, 335.),
+        ] {
+            cx.update(|window, cx| {
+                let panel = TestPanel::new("Resizing", cx);
+                let opposite_layout = if let Some(visible) = opposite_content {
+                    let panel = TestPanel::new("Opposite", cx);
+                    panel.update(cx, |panel, cx| panel.set_visible(visible, cx));
+                    DockLayout::tabs().panel(panel)
+                } else {
+                    DockLayout::tabs()
+                };
+                area.update(cx, |area, cx| {
+                    area.set_dock(placement, DockLayout::tabs().panel(panel), window, cx);
+                    area.set_dock(opposite, opposite_layout, window, cx);
+                    if !area.is_dock_open(placement) {
+                        area.toggle_dock(placement, window, cx);
+                    }
+                    if area.is_dock_open(opposite) != opposite_open {
+                        area.toggle_dock(opposite, window, cx);
+                    }
+                    area.set_dock_size(placement, px(280.), window, cx);
+                    area.set_dock_size(opposite, px(312.), window, cx);
+                    area.bounds = Bounds {
+                        origin: point(px(0.), px(0.)),
+                        size: size(px(640.), px(480.)),
+                    };
+                    area.resize_dock(placement, point(px(pointer_x), px(200.)), window, cx);
+
+                    assert_eq!(
+                        area.dock_size(placement),
+                        Some(expected_size),
+                        "{placement:?}"
+                    );
+                    assert_eq!(area.dock_size(opposite), Some(px(312.)));
+                    assert_eq!(area.is_dock_open(opposite), opposite_open);
+                    let snapshot = area.dump(cx);
+                    let saved = match opposite {
+                        DockPlacement::Left => snapshot.left_dock.unwrap(),
+                        DockPlacement::Right => snapshot.right_dock.unwrap(),
+                        _ => unreachable!(),
+                    };
+                    assert_eq!(
+                        saved.size(),
+                        px(312.),
+                        "the saved width is not the occupied width"
+                    );
+                    assert_eq!(saved.open(), opposite_open);
+                    if !opposite_open {
+                        area.toggle_dock(opposite, window, cx);
+                        assert_eq!(area.dock_size(opposite), Some(px(312.)));
+                    }
+                });
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn a_closed_opposite_dock_does_not_make_either_side_jump_on_drag(cx: &mut TestAppContext) {
+        assert_side_resize_with_opposite(false, Some(true), px(305.), cx);
+    }
+
+    #[gpui::test]
+    fn an_open_visible_opposite_dock_still_limits_both_side_drags(cx: &mut TestAppContext) {
+        // 640px area - 312px opposite dock - 100px center minimum.
+        assert_side_resize_with_opposite(true, Some(true), px(228.), cx);
+    }
+
+    #[gpui::test]
+    fn an_empty_opposite_dock_does_not_reserve_width_for_either_side(cx: &mut TestAppContext) {
+        assert_side_resize_with_opposite(true, None, px(305.), cx);
+    }
+
+    #[gpui::test]
+    fn an_opposite_dock_with_only_hidden_panels_does_not_reserve_width(cx: &mut TestAppContext) {
+        assert_side_resize_with_opposite(true, Some(false), px(305.), cx);
     }
 
     /// Two tab groups side by side, holding one logging panel each.

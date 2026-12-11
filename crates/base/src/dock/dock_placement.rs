@@ -21,6 +21,8 @@ pub struct DockSizing {
     placement: DockPlacement,
     area: Bounds<Pixels>,
     opposite_dock_size: Pixels,
+    min_dock_size: Pixels,
+    min_center_size: Pixels,
 }
 
 impl DockSizing {
@@ -29,6 +31,8 @@ impl DockSizing {
             placement,
             area: Bounds::default(),
             opposite_dock_size: px(0.),
+            min_dock_size: PANEL_MIN_SIZE,
+            min_center_size: PANEL_MIN_SIZE,
         }
     }
 
@@ -63,6 +67,18 @@ impl DockSizing {
         self
     }
 
+    /// Set the minimum expanded extent for this dock (floored at [`PANEL_MIN_SIZE`]).
+    pub fn with_min_dock_size(mut self, size: Pixels) -> Self {
+        self.min_dock_size = size.max(PANEL_MIN_SIZE);
+        self
+    }
+
+    /// Set the minimum extent reserved for the center region (floored at [`PANEL_MIN_SIZE`]).
+    pub fn with_min_center_size(mut self, size: Pixels) -> Self {
+        self.min_center_size = size.max(PANEL_MIN_SIZE);
+        self
+    }
+
     /// The dock size the pointer implies, before clamping.
     ///
     /// `DockPlacement::Center` names the canvas, which has no edge to measure
@@ -90,15 +106,16 @@ impl DockSizing {
     /// unchanged. See [`Self::size_from_pointer`] for why that variant is
     /// answered rather than rejected.
     pub fn clamp(&self, size: Pixels) -> Pixels {
+        let min_dock = self.min_dock_size.max(PANEL_MIN_SIZE);
+        let min_center = self.min_center_size.max(PANEL_MIN_SIZE);
         let max_size = match self.placement {
             DockPlacement::Left | DockPlacement::Right => {
-                (self.area.size.width - PANEL_MIN_SIZE - self.opposite_dock_size)
-                    .max(PANEL_MIN_SIZE)
+                (self.area.size.width - min_center - self.opposite_dock_size).max(min_dock)
             }
-            DockPlacement::Bottom => (self.area.size.height - PANEL_MIN_SIZE).max(PANEL_MIN_SIZE),
+            DockPlacement::Bottom => (self.area.size.height - min_center).max(min_dock),
             DockPlacement::Center => return size,
         };
-        size.clamp(PANEL_MIN_SIZE, max_size)
+        size.clamp(min_dock, max_size)
     }
 }
 
@@ -156,7 +173,12 @@ impl Dock {
     /// would collapse the dock to nothing, the skin clips the resize handle
     /// that would drag it back out, and the collapsed size persists.
     pub fn set_size(&mut self, size: Pixels) {
-        self.size = size.max(PANEL_MIN_SIZE);
+        self.set_size_with_min(size, PANEL_MIN_SIZE);
+    }
+
+    /// Set the dock's size with an explicit floor (still floored at [`PANEL_MIN_SIZE`]).
+    pub fn set_size_with_min(&mut self, size: Pixels, min_size: Pixels) {
+        self.size = size.max(min_size.max(PANEL_MIN_SIZE));
     }
 
     /// A size below [`PANEL_MIN_SIZE`] that a drag in progress is showing.

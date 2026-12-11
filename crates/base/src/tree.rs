@@ -35,6 +35,7 @@ pub const fn key_context() -> &'static str {
 struct TreeItemState {
     expanded: bool,
     disabled: bool,
+    passive: bool,
 }
 
 /// A tree item with a stable id, display label, children, and shared state.
@@ -105,6 +106,7 @@ impl TreeItem {
             state: Rc::new(RefCell::new(TreeItemState {
                 expanded: false,
                 disabled: false,
+                passive: false,
             })),
         }
     }
@@ -129,13 +131,24 @@ impl TreeItem {
         self
     }
 
+    /// 内嵌状态内容可有自己的操作，但不属于树项选择序列。
+    pub fn passive(self) -> Self {
+        self.state.borrow_mut().passive = true;
+        self
+    }
+
+    pub fn is_passive(&self) -> bool {
+        self.state.borrow().passive
+    }
+
     #[inline]
     pub fn is_folder(&self) -> bool {
         !self.children.is_empty()
     }
 
     pub fn is_disabled(&self) -> bool {
-        self.state.borrow().disabled
+        let state = self.state.borrow();
+        state.disabled || state.passive
     }
 
     #[inline]
@@ -237,12 +250,16 @@ impl TreeState {
     }
 
     pub fn set_selected_index(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
-        self.selected_ix = ix;
+        self.selected_ix = ix.filter(|ix| {
+            self.entries
+                .get(*ix)
+                .is_some_and(|entry| !entry.item().is_passive())
+        });
         cx.notify();
     }
 
     pub fn set_selected_item(&mut self, item: Option<&TreeItem>, cx: &mut Context<Self>) {
-        if let Some(item) = item {
+        if let Some(item) = item.filter(|item| !item.is_passive()) {
             self.selected_ix = self.index_of(&item.id);
             if self.selected_ix.is_none() {
                 self.expand_ancestors(item.id.clone(), cx);
@@ -425,13 +442,13 @@ impl TreeState {
 
     fn on_action_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
         let len = self.entries.len();
-        if len == 0 {
+        let start = self.selected_ix.unwrap_or(0).min(len);
+        let Some(ix) = (0..start)
+            .rev()
+            .chain((start..len).rev())
+            .find(|&ix| !self.entries[ix].item().is_passive())
+        else {
             return;
-        }
-        let ix = match self.selected_ix {
-            Some(ix) if ix > 0 => ix - 1,
-            // With nothing selected, or from the first entry, Up wraps to the end.
-            _ => len - 1,
         };
         self.selected_ix = Some(ix);
         self.scroll_handle
@@ -441,13 +458,12 @@ impl TreeState {
 
     fn on_action_down(&mut self, _: &SelectDown, _: &mut Window, cx: &mut Context<Self>) {
         let len = self.entries.len();
-        if len == 0 {
+        let start = self.selected_ix.map_or(0, |ix| ix + 1).min(len);
+        let Some(ix) = (start..len)
+            .chain(0..start)
+            .find(|&ix| !self.entries[ix].item().is_passive())
+        else {
             return;
-        }
-        let ix = match self.selected_ix {
-            Some(ix) if ix + 1 < len => ix + 1,
-            // With nothing selected, or from the last entry, Down wraps to the start.
-            _ => 0,
         };
         self.selected_ix = Some(ix);
         self.scroll_handle
@@ -477,9 +493,11 @@ impl Render for TreeState {
                         div()
                             .id(ix)
                             .test_support()
-                            .role(gpui::Role::TreeItem)
-                            .aria_label(entry.item().label.clone())
-                            .aria_selected(entry_state.selected)
+                            .when(!entry.item().is_passive(), |row| {
+                                row.role(gpui::Role::TreeItem)
+                                    .aria_label(entry.item().label.clone())
+                                    .aria_selected(entry_state.selected)
+                            })
                             .when(entry.is_folder(), |this| {
                                 this.aria_expanded(entry.is_expanded())
                             })

@@ -1020,6 +1020,28 @@ impl TextViewState {
         &self.list_state
     }
 
+    /// 将正文滚动到包含指定 Markdown 源码字节的排版块。
+    pub fn scroll_to_source_byte(&self, byte: usize) -> bool {
+        let Some(item_ix) = self
+            .parsed_content
+            .document
+            .blocks
+            .iter()
+            .position(|block| {
+                block
+                    .span()
+                    .is_some_and(|span| span.start <= byte && byte < span.end)
+            })
+        else {
+            return false;
+        };
+        self.list_state.scroll_to(gpui::ListOffset {
+            item_ix,
+            offset_in_item: px(0.),
+        });
+        true
+    }
+
     #[doc(hidden)]
     pub fn is_selecting(&self) -> bool {
         self.is_selecting

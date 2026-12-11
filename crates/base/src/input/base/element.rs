@@ -1248,13 +1248,13 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
                     .map_or(window.line_height(), |layout| layout.line_height);
                 let delta = event.delta.pixel_delta(line_height);
                 let now = cx.background_executor().now();
-                let claimed_around = crate::scroll_bounce::claimed_around(hitbox, window, cx);
-                let (takes, held) = state.update(cx, |state, cx| {
+                let (takes, held) = {
+                    let state = state.read(cx);
                     (
-                        state.takes_scroll(event, delta, claimed_around, now, cx),
+                        state.takes_scroll(event, delta, now),
                         state.holds_scroll(event, now),
                     )
-                });
+                };
                 let takes = takes
                     && crate::scroll_bounce::claim_scroll(hitbox, None, held, event, window, cx);
                 state.update(cx, |state, _| {
@@ -7583,50 +7583,32 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_textarea_at_its_end_lets_the_wheel_scroll_the_area_around_it(cx: &mut TestAppContext) {
+    fn a_textarea_at_its_end_keeps_the_wheel_inside_it(cx: &mut TestAppContext) {
         let (textarea, outer, mut cx) = nested_textarea(cx, false, PlainNestedTextarea);
         swipe_at_textarea(&mut cx, -40., gpui::TouchPhase::Moved);
         let scrolled = cx.update(|_, cx| textarea.read(cx).scroll_handle.offset().y);
         assert!(scrolled < px(0.), "the textarea scrolls first");
         assert_eq!(outer.offset().y, px(0.), "the area around it does not");
-        // Until the area around it moves, so the textarea stays under the
-        // pointer.
         for _ in 0..40 {
             swipe_at_textarea(&mut cx, -40., gpui::TouchPhase::Moved);
-            if outer.offset().y < px(0.) {
-                break;
-            }
         }
-        assert!(
-            outer.offset().y < px(0.),
-            "at its end the area around it scrolls: {:?}",
-            outer.offset().y
-        );
         let end = cx.update(|_, cx| textarea.read(cx).scroll_handle.offset().y);
-        let outer_end = outer.offset().y;
+        assert!(end < scrolled, "the textarea reached its end");
+        swipe_at_textarea(&mut cx, -40., gpui::TouchPhase::Moved);
+        assert_eq!(
+            cx.update(|_, cx| textarea.read(cx).scroll_handle.offset().y),
+            end
+        );
+        assert_eq!(outer.offset().y, px(0.), "the outer area stays still");
         swipe_at_textarea(&mut cx, 40., gpui::TouchPhase::Moved);
         let back = cx.update(|_, cx| textarea.read(cx).scroll_handle.offset().y);
         assert!(back > end, "scrolling back moves the textarea again");
-        assert_eq!(outer.offset().y, outer_end, "and not the area around it");
+        assert_eq!(outer.offset().y, px(0.));
     }
 
     #[gpui::test]
-    fn a_textarea_at_its_end_lets_the_wheel_scroll_a_bouncing_area_around_it(
-        cx: &mut TestAppContext,
-    ) {
-        cx.update(crate::init);
-        let text = (1..=40)
-            .map(|line| format!("line {line}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let outer = gpui::ScrollHandle::new();
-        let window = cx.open_window(size(px(240.), px(400.)), |window, cx| {
-            let state =
-                cx.new(|cx| crate::input::TextareaState::new(window, cx).default_value(text));
-            NestedTextarea(state, outer.clone())
-        });
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+    fn a_textarea_at_its_end_keeps_the_wheel_from_a_bouncing_area(cx: &mut TestAppContext) {
+        let (textarea, outer, mut cx) = nested_textarea(cx, true, NestedTextarea);
         for _ in 0..40 {
             cx.simulate_event(gpui::ScrollEvent {
                 position: point(px(100.), px(160.)),
@@ -7635,15 +7617,12 @@ mod tests {
             });
             cx.update(|window, cx| window.draw(cx).clear(cx));
         }
-        assert!(
-            outer.offset().y < px(0.),
-            "at its end the area around it scrolls: {:?}",
-            outer.offset().y
-        );
+        assert!(cx.update(|_, cx| textarea.read(cx).scroll_handle.offset().y) < px(0.));
+        assert_eq!(outer.offset().y, px(0.));
     }
 
     #[gpui::test]
-    fn a_bouncing_textarea_keeps_its_gesture_and_hands_on_the_next(cx: &mut TestAppContext) {
+    fn a_bouncing_textarea_keeps_the_next_gesture_at_its_edge(cx: &mut TestAppContext) {
         use gpui::TouchPhase::{Ended, Moved, Started};
         let (textarea, outer, mut cx) = nested_textarea(cx, true, NestedTextarea);
         swipe_at_textarea(&mut cx, -40., Started);
@@ -7669,13 +7648,12 @@ mod tests {
 
         swipe_at_textarea(&mut cx, -40., Started);
         swipe_at_textarea(&mut cx, -40., Moved);
-        assert!(
-            outer.offset().y < px(0.),
-            "a new gesture from the end scrolls the area around it: {:?}",
-            outer.offset().y
-        );
+        assert_eq!(outer.offset().y, px(0.));
         let stretch = cx.update(|_, cx| textarea.read(cx).overscroll.offset());
-        assert_eq!(stretch, 0., "and does not stretch the textarea");
+        assert!(
+            stretch < 0.,
+            "a new gesture at the edge stretches the textarea"
+        );
     }
 
     #[gpui::test]
@@ -11406,17 +11384,18 @@ mod tests {
                 fixture_in_page(cx, true, Some(stopped.clone()), Some(outer.clone()));
             assert!(outer.max_offset().y > px(0.));
             let outer_origin = outer.bounds().origin.y;
-            let (token, text, relative_origin) = input.read_with(&cx, |state, _| {
+            let (token, text, page, relative_origin) = input.read_with(&cx, |state, _| {
                 let viewport = state.input_bounds();
                 let token = state.range_to_bounds(&(0..2)).unwrap();
                 let text = viewport.center();
+                let page = point(text.x, (outer_origin + viewport.origin.y) / 2.);
                 assert!(viewport.contains(&token.center()));
                 assert!(viewport.contains(&text));
-                assert!(!token.contains(&text), "the new start must miss the token");
-                (token.center(), text, viewport.origin.y - outer_origin)
+                assert!(outer.bounds().contains(&page) && !viewport.contains(&page));
+                (token.center(), text, page, viewport.origin.y - outer_origin)
             });
             cx.update(|window, cx| {
-                for (index, (position, dy)) in [(token, -30.), (text, 30.)].into_iter().enumerate()
+                for (index, (position, dy)) in [(token, -30.), (page, 30.)].into_iter().enumerate()
                 {
                     window.dispatch_event(
                         PlatformInput::Scroll(ScrollEvent {
@@ -11513,7 +11492,7 @@ mod tests {
                         "the drag reached the exact edge"
                     );
                     assert_eq!(outer.offset(), point(px(0.), px(-40.)));
-                    let (text, input_origin) = input.read_with(&cx, |state, _| {
+                    let (page, input_origin) = input.read_with(&cx, |state, _| {
                         let viewport = state.input_bounds();
                         let token = state.range_to_bounds(&(0..2)).unwrap();
                         assert!(
@@ -11521,12 +11500,10 @@ mod tests {
                             "the token moved beneath the fixed pointer"
                         );
                         assert!(viewport.contains(&pointer));
-                        let text = viewport.center();
-                        assert!(
-                            !token.contains(&text),
-                            "the later wheel must miss the token"
-                        );
-                        (text, viewport.origin.y)
+                        let page =
+                            point(viewport.center().x, (outer_origin + viewport.origin.y) / 2.);
+                        assert!(outer.bounds().contains(&page) && !viewport.contains(&page));
+                        (page, viewport.origin.y)
                     });
 
                     packets(
@@ -11552,7 +11529,7 @@ mod tests {
 
                     packets(
                         &mut cx,
-                        &[(text, point(px(0.), px(10.)), TouchPhase::Moved)],
+                        &[(page, point(px(0.), px(10.)), TouchPhase::Moved)],
                     );
                     paint(&mut cx);
                     assert_eq!(stopped.get(), 1, "the fresh wheel did not hit the token");

@@ -49,12 +49,17 @@ impl Presence {
         let id = ElementId::NamedChild(self.id.0.into(), "__presence".into());
         let now = cx.background_executor().now();
         let target = if self.present { 1.0 } else { 0.0 };
-        let state = window.use_keyed_state(id, cx, |_, _| PresenceState {
-            from: 0.0,
-            target,
-            started_at: now,
-            reversing_factor: 1.0,
-            duration: self.transition.duration,
+        let mut created = false;
+        let state = window.use_keyed_state(id, cx, |_, _| {
+            created = true;
+            PresenceState {
+                from: 0.0,
+                target,
+                started_at: now,
+                reversing_factor: 1.0,
+                duration: self.transition.duration,
+                generation: 0,
+            }
         });
         let snapshot = *state.read(cx);
 
@@ -66,6 +71,7 @@ impl Presence {
                     state.started_at = now;
                     state.reversing_factor = 1.0;
                     state.duration = self.transition.duration;
+                    state.generation = state.generation.wrapping_add(1);
                 });
             }
             return stable_sample(self.present);
@@ -79,6 +85,7 @@ impl Presence {
             self.transition.sample(progress),
         );
 
+        let mut pending_anchor = None;
         let (progress, status) = if snapshot.target != target {
             let reversing = target == snapshot.from;
             let reversing_factor = if reversing {
@@ -93,13 +100,18 @@ impl Presence {
                 .transition
                 .duration
                 .mul_f64(f64::from(reversing_factor));
-            state.update(cx, |state, _| {
+            let generation = state.update(cx, |state, _| {
                 state.from = sampled;
                 state.target = target;
                 state.started_at = now;
                 state.reversing_factor = reversing_factor;
                 state.duration = duration;
+                state.generation = state.generation.wrapping_add(1);
+                state.generation
             });
+            if !duration.is_zero() {
+                pending_anchor = Some(generation);
+            }
             let (initial, status) = self.transition.progress(Duration::ZERO, duration);
             (
                 interpolate(sampled, target, self.transition.sample(initial)),
@@ -108,8 +120,29 @@ impl Presence {
         } else if snapshot.from == snapshot.target {
             return stable_sample(self.present);
         } else {
+            if created && self.present {
+                let generation = state.update(cx, |state, _| {
+                    state.generation = state.generation.wrapping_add(1);
+                    state.generation
+                });
+                pending_anchor = Some(generation);
+            }
             (sampled, status)
         };
+
+        if let Some(generation) = pending_anchor {
+            // Frame 0 构建重型内容（如参数表单/中文排版/GPU 上传）可能耗时数帧；
+            // 将计时起点锚定在首帧渲染与提交结束之后，避免 Frame 1 直接跳至末段。
+            let anchor_state = state.downgrade();
+            window.defer(cx, move |_, cx| {
+                let anchored_at = cx.background_executor().now();
+                let _ = anchor_state.update(cx, |state, _| {
+                    if state.generation == generation {
+                        state.started_at = anchored_at;
+                    }
+                });
+            });
+        }
 
         if matches!(status, MotionStatus::Delayed | MotionStatus::Running) {
             window.request_animation_frame();
@@ -138,6 +171,7 @@ struct PresenceState {
     started_at: super::Instant,
     reversing_factor: f32,
     duration: Duration,
+    generation: u64,
 }
 
 fn stable_sample(present: bool) -> PresenceSample {

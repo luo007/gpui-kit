@@ -322,7 +322,17 @@ impl RenderOnce for Button {
                 this.active(|_| pointer_style(style))
             })
             .when_some(self.group_hover_style, |this, (group, style)| {
-                this.group_hover(group, |_| pointer_style(style))
+                // 禁用按钮不显示交互配色，但调用方仍可用透明度控制整组的显隐。
+                this.group_hover(group, |_| {
+                    if disabled {
+                        StyleRefinement {
+                            opacity: style.opacity,
+                            ..Default::default()
+                        }
+                    } else {
+                        style
+                    }
+                })
             })
             .when_some(self.group_active_style, |this, (group, style)| {
                 this.group_active(group, |_| pointer_style(style))

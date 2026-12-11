@@ -231,10 +231,15 @@ impl NumberInput {
         self
     }
 
-    /// Decorate the built-in text region with an editor, adornments, and styles.
+    /// 自定义文本区域内容，数值框保留焦点。可聚焦的同状态编辑器使用 [`Self::editor`]。
     pub fn input(mut self, input: impl IntoElement) -> Self {
         self.input = Some(input.into_any_element());
         self
+    }
+
+    /// 用同一 InputState 的可聚焦编辑器填充文本区域，由编辑器独占焦点。
+    pub fn editor(self, editor: impl IntoElement) -> Self {
+        self.input(editor)
     }
 
     /// Stack both step buttons on the right side of the text region.

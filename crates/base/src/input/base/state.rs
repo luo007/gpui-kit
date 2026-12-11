@@ -150,6 +150,10 @@ pub enum InputEvent {
     Blur,
 }
 
+/// 仅在输入控件自身接管滚轮时发出，程序化定位不触发。
+#[derive(Clone, Copy)]
+pub struct InputWheelScrolled;
+
 /// An immutable batch of text edits emitted for one input change.
 ///
 /// Each entry contains the edit and the document immediately after it, in
@@ -801,6 +805,7 @@ impl InputPresentation {
 }
 
 impl<M: InputModeKind> EventEmitter<InputEvent> for InputBaseState<M> {}
+impl<M: InputModeKind> EventEmitter<InputWheelScrolled> for InputBaseState<M> {}
 impl<M: InputModeKind> EventEmitter<InputEditsEvent> for InputBaseState<M> {}
 
 impl<M: InputModeKind> InputBaseState<M> {
@@ -3211,7 +3216,7 @@ impl<M: InputModeKind> InputBaseState<M> {
                     window,
                     cx,
                 );
-                self.takes_scroll(event, delta, false, now, cx)
+                self.takes_scroll(event, delta, now)
             }
         };
         let mut start = std::mem::take(&mut self.wheel_start);
@@ -3318,6 +3323,12 @@ impl<M: InputModeKind> InputBaseState<M> {
             cx.entity().entity_id(),
             cx,
         );
+        if self.scroll_handle.offset() != old_offset
+            || (self.effective_scroll_y_f64() - old_y_f64).abs() > f64::EPSILON
+            || (delta != Point::default() && self.overflows_along(delta))
+        {
+            cx.emit(InputWheelScrolled);
+        }
         cx.stop_propagation();
 
         if self.diagnostic_popover.take().is_some() {
@@ -3328,8 +3339,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.edit_menu_on_scroll(event.touch_phase, cx);
     }
 
-    /// Whether the text stretches past its ends for a wheel event moving by
-    /// `delta`.
+    /// Whether this wheel event can produce vertical overscroll.
     fn bounces(&self, event: &ScrollEvent, delta: Point<Pixels>, cx: &App) -> bool {
         self.scroll_bounce
             && matches!(event.delta, gpui::ScrollDelta::Pixels(_))
@@ -3354,48 +3364,24 @@ impl<M: InputModeKind> InputBaseState<M> {
                 || self.wheel_hold.holds(event, now))
     }
 
-    /// Whether the text takes a wheel event moving by `delta` from the
-    /// scroll areas around it: it has room to move that way along the axis
-    /// the event mostly moves on. At its end the wheel goes on to a scroll
-    /// area around it, as nested scroll areas do on the web and on macOS.
-    /// Text that bounces keeps its stretched end and the rest of a gesture it
-    /// has taken, so that the gesture bounces rather than spills over, and
-    /// stretches an end when no area around it takes the wheel.
+    /// 内容可滚动时，即使到达边缘也继续接收同轴滚动，避免外层面板跟着移动。
+    /// 已接管的触控手势仍由输入框处理，直到手势结束。
     pub(super) fn takes_scroll(
         &self,
         event: &ScrollEvent,
         delta: Point<Pixels>,
-        claimed_around: bool,
         now: crate::overscroll::Instant,
-        cx: &App,
     ) -> bool {
-        if self.overscroll.offset() != 0. || self.holds_scroll(event, now) {
-            return true;
-        }
+        self.overscroll.offset() != 0.
+            || self.holds_scroll(event, now)
+            || self.overflows_along(delta)
+    }
+
+    fn overflows_along(&self, delta: Point<Pixels>) -> bool {
         if delta.y.abs() >= delta.x.abs() {
-            // A packet that moves on neither axis, such as a gesture's start
-            // or end, goes to text that can scroll, which tracks the gesture.
-            if !self.overflows_vertically() {
-                return false;
-            }
-            if delta.y == px(0.) {
-                return true;
-            }
-            let y = self.effective_scroll_y_f64();
-            let next = super::element::clamp_vertical_scroll_offset_f64(
-                y + f64::from(f32::from(delta.y)),
-                self.content_height_f64(),
-                f64::from(f32::from(self.input_bounds.size.height)),
-            );
-            (next - y).abs() > f64::EPSILON || (!claimed_around && self.bounces(event, delta, cx))
+            self.overflows_vertically()
         } else {
-            let x = self.scroll_handle.offset().x;
-            super::element::clamp_horizontal_scroll_offset(
-                x + delta.x,
-                self.scroll_size.width,
-                self.input_bounds.size.width,
-                self.text_align,
-            ) != x
+            self.scroll_size.width > self.input_bounds.size.width
         }
     }
 

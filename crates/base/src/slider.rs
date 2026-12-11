@@ -584,6 +584,19 @@ impl SliderState {
         self.dragging = false;
         cx.emit(SliderEvent::Release(self.value));
     }
+
+    /// 取消被关闭表面中未完成的输入，保留当前值且不发出Release或Change。
+    #[cfg_attr(feature = "gpui-fast", allow(unused_variables))]
+    pub fn cancel_interaction(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dragging = false;
+        self.touch_drag = None;
+        #[cfg(not(feature = "gpui-fast"))]
+        {
+            let owner = cx.entity_id();
+            cx.stop_active_drag_if::<DragSlider>(window, |drag| drag.0 == owner);
+            cx.stop_active_drag_if::<DragThumb>(window, |drag| drag.0.0 == owner);
+        }
+    }
 }
 
 /// Steps Page Up and Page Down move the thumb.
@@ -921,10 +934,9 @@ impl RenderOnce for SliderTrack {
                         }
                         slider_state.update(cx, |state, cx| {
                             if event.phase == TouchPhase::Started {
-                                // A drag whose end never arrived (the slider was
-                                // disabled or not painted) ends when another begins.
+                                // 隐藏或禁用会丢失结束事件，新触点不提交旧拖动。
                                 if state.touch_drag.take().is_some() {
-                                    state.handle_release(cx);
+                                    state.dragging = false;
                                 }
                                 // The hitbox, not the bounds, so a layer covering
                                 // the track keeps its own drags.
@@ -956,9 +968,13 @@ impl RenderOnce for SliderTrack {
                                         cx,
                                     );
                                 }
-                                TouchPhase::Ended | TouchPhase::Cancelled => {
+                                TouchPhase::Ended => {
                                     state.touch_drag = None;
                                     state.handle_release(cx);
+                                }
+                                TouchPhase::Cancelled => {
+                                    state.touch_drag = None;
+                                    state.dragging = false;
                                 }
                             }
                         });

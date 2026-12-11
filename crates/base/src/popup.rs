@@ -1,9 +1,14 @@
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    rc::{Rc, Weak},
+};
 
 use gpui::{
-    Anchor, AnyElement, App, Bounds, Div, ElementId, InteractiveElement, Interactivity,
-    IntoElement, ParentElement, Pixels, Point, RenderOnce, StatefulInteractiveElement,
-    StyleRefinement, Styled, Window, canvas, deferred, div, point, px,
+    Anchor, AnyElement, App, Bounds, DispatchPhase, Div, Element, ElementId, Global,
+    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement, Interactivity,
+    IntoElement, LayoutId, MouseDownEvent, ParentElement, Pixels, Point, RenderOnce,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowId, canvas, deferred, div,
+    point, px,
 };
 
 use crate::{
@@ -16,6 +21,118 @@ const WINDOW_MARGIN: Pixels = px(8.);
 
 /// Deferred paint priority for interactive surfaces that must appear above dialogs.
 pub const POPUP_PRIORITY: usize = 100;
+
+type ContentMouseDownOut = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
+
+/// Only the rendered frame's mouse listeners retain these regions. The weak
+/// registry cannot keep a closed popup alive. GPUI advances HitboxId per window
+/// on insertion rather than resetting it each frame; `is_hovered_at` checks
+/// membership in the current rendered frame, including its clips/occlusion.
+struct PopupPointerRegion {
+    window: WindowId,
+    path: GlobalElementId,
+    hitbox: Hitbox,
+}
+
+#[derive(Default)]
+struct PopupPointerRegions(Vec<Weak<PopupPointerRegion>>);
+impl Global for PopupPointerRegions {}
+
+struct PopupPointerBoundary {
+    child: AnyElement,
+    on_mouse_down_out: Option<ContentMouseDownOut>,
+}
+
+impl Element for PopupPointerBoundary {
+    type RequestLayoutState = ();
+    type PrepaintState = Rc<PopupPointerRegion>;
+
+    fn id(&self) -> Option<ElementId> {
+        Some("popup-pointer-boundary".into())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.child.prepaint(window, cx);
+        // A normal hitbox after the content observes its actual visible
+        // surface without occluding controls or adding a focus stop. A later
+        // sibling/descendant popup can still occlude this region normally.
+        let region = Rc::new(PopupPointerRegion {
+            window: window.window_handle().window_id(),
+            path: id
+                .expect("popup pointer boundary has an element ID")
+                .clone(),
+            hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        });
+        if !cx.has_global::<PopupPointerRegions>() {
+            cx.set_global(PopupPointerRegions::default());
+        }
+        let regions = &mut cx.global_mut::<PopupPointerRegions>().0;
+        regions.retain(|region| region.strong_count() > 0);
+        regions.push(Rc::downgrade(&region));
+        region
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        region: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+        let region = region.clone();
+        let callback = self.on_mouse_down_out.clone();
+        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+            let Some(callback) = &callback else { return };
+            if phase != DispatchPhase::Capture
+                || window.has_active_prompt()
+                || region.hitbox.contains(&event.position)
+            {
+                return;
+            }
+            let in_descendant = cx
+                .global::<PopupPointerRegions>()
+                .0
+                .iter()
+                .any(|candidate| {
+                    candidate.upgrade().is_some_and(|candidate| {
+                        candidate.window == region.window
+                            && candidate.path.len() > region.path.len()
+                            && candidate.path.starts_with(&region.path)
+                            && candidate.hitbox.is_hovered_at(event.position, window)
+                    })
+                });
+            if !in_descendant {
+                callback(event, window, cx);
+            }
+        });
+    }
+}
 
 #[derive(Default)]
 struct PopupAnchorState {
@@ -37,6 +154,8 @@ pub struct Popup {
     offset: Pixels,
     boundary: Option<Bounds<Pixels>>,
     on_position: Option<Box<dyn Fn(ResolvedPosition, Bounds<Pixels>)>>,
+    on_content_mouse_down_out: Option<ContentMouseDownOut>,
+    content_map: Option<Box<dyn FnOnce(AnyElement) -> AnyElement>>,
     trigger: AnyElement,
     content: Option<AnyElement>,
 }
@@ -52,6 +171,8 @@ impl Popup {
             offset: px(0.),
             boundary: None,
             on_position: None,
+            on_content_mouse_down_out: None,
+            content_map: None,
             trigger: trigger.into_any_element(),
             content: None,
         }
@@ -86,6 +207,34 @@ impl Popup {
 
     pub fn content(mut self, content: impl IntoElement) -> Self {
         self.content = Some(content.into_any_element());
+        self
+    }
+
+    /// Wrap the complete content surface, including its pointer boundary.
+    /// Use this for a paint-time transform so the visible content and both its
+    /// own and its ancestors' outside-press checks move together. The default
+    /// content path is unchanged; the wrapper is only built when content exists.
+    pub fn map_content<E: IntoElement>(
+        mut self,
+        map: impl FnOnce(AnyElement) -> E + 'static,
+    ) -> Self {
+        self.content_map = Some(Box::new(move |content| map(content).into_any_element()));
+        self
+    }
+
+    /// Observe presses outside this content and its visible descendant popups.
+    ///
+    /// Unlike an element's rectangular `on_mouse_down_out`, a nested Popup may
+    /// extend beyond the parent's bounds without dismissing that parent first.
+    /// Only current, unoccluded descendant surfaces in this window are included;
+    /// sibling popups and stale rectangles remain outside. The trigger is not
+    /// included, so a controlled caller can preserve its own toggle behavior.
+    /// This does not consume the event or change focus, open state, or keys.
+    pub fn on_content_mouse_down_out(
+        mut self,
+        callback: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_content_mouse_down_out = Some(Rc::new(callback));
         self
     }
 
@@ -213,6 +362,16 @@ impl RenderOnce for Popup {
         if !state.read(cx).captured {
             return root;
         }
+
+        let content = PopupPointerBoundary {
+            child: content,
+            on_mouse_down_out: self.on_content_mouse_down_out,
+        }
+        .into_any_element();
+        let content = match self.content_map {
+            Some(map) => map(content),
+            None => content,
+        };
 
         let positioner =
             Positioner::corner(anchor, position.get()).tracked_corner_position(position);
