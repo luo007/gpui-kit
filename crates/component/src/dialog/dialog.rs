@@ -732,9 +732,12 @@ impl RenderOnce for Dialog {
         // as it already did on the exit.
         let paint_overlay = self.props.overlay_visible;
         let travel = motion.distance_short.to_pixels(window.rem_size());
+        // `max_w` caps the surface below the requested width, so center the
+        // width that actually paints instead of the one that was asked for.
         let width = self
             .props
             .width
+            .min(self.props.max_width.unwrap_or(self.props.width))
             .min((view_size.width - margin * 2.).max(px(0.)));
         let x = (view_size.width - width) / 2.;
         let max_height = (view_size.height - margin * 2. - layer_offset).max(px(0.));
@@ -841,6 +844,7 @@ impl RenderOnce for Dialog {
                                         .pt(paddings.top)
                                         .pb(paddings.bottom)
                                         .gap(paddings.top.max(px(8.)))
+                                        .shadow(dialog_shadow(visibility))
                                         .refine_style(&self.style)
                                         .px_0()
                                         .occlude()
@@ -959,7 +963,6 @@ impl RenderOnce for Dialog {
                                         // Base paints its popup in a deferred pass; the
                                         // surface must apply opacity itself.
                                         .opacity(visibility)
-                                        .shadow(dialog_shadow(visibility))
                                         .text_selection_scope(selection_scope)
                                         .map(|surface| {
                                             if entrance == DialogEntrance::FadeSlide {
@@ -1151,6 +1154,32 @@ pub(crate) mod tests {
             .unwrap_or_else(|| panic!("dialog layer {layer_ix} was not painted"))
     }
 
+    #[gpui::test]
+    fn dialog_shadow_respects_the_callers_style(cx: &mut TestAppContext) {
+        let cx = window(cx, size(px(900.), px(600.)));
+        let mut custom = dialog_shadow(1.).remove(0);
+        custom.blur_radius = px(7.);
+        for shadows in [None, Some(vec![]), Some(vec![custom])] {
+            let expected = shadows.clone().unwrap_or_else(|| dialog_shadow(1.));
+            open(cx, move |dialog, _, _| match &shadows {
+                Some(shadows) => dialog.shadow(shadows.clone()),
+                None => dialog,
+            });
+            cx.update(|window, _| {
+                let painted = &window.rendered_scene().shadows;
+                assert_eq!(painted.len(), expected.len());
+                for (shadow, style) in painted.iter().zip(&expected) {
+                    assert_eq!(
+                        shadow.blur_radius,
+                        style.blur_radius.scale(window.scale_factor())
+                    );
+                }
+            });
+            cx.update(|window, cx| window.close_dialog(cx));
+            cx.run_until_parked();
+        }
+    }
+
     /// The clamp must not touch a dialog that already fits: the default width
     /// and the tenth-of-the-viewport top offset are the documented contract.
     #[gpui::test]
@@ -1162,6 +1191,29 @@ pub(crate) mod tests {
         assert_eq!(bounds.size.width, px(448.));
         assert_eq!(bounds.origin.x, px(276.));
         assert_eq!(bounds.origin.y, px(80.));
+    }
+
+    /// `max_w` caps the surface below its requested width; the placement must
+    /// use the width that actually paints, or the dialog sits off-center with
+    /// a wide margin on one side and a narrow one on the other.
+    #[gpui::test]
+    fn a_dialog_capped_by_max_width_stays_centered(cx: &mut TestAppContext) {
+        let cx = window(cx, size(px(1000.), px(800.)));
+        open(cx, |dialog, _, _| {
+            dialog
+                .w(px(600.))
+                .max_w(px(300.))
+                .title("Capped")
+                .child("body")
+        });
+
+        let bounds = surface(cx, 0);
+        assert_eq!(bounds.size.width, px(300.));
+        assert_eq!(
+            bounds.center().x,
+            px(500.),
+            "the capped surface should stay centered: {bounds:?}"
+        );
     }
 
     /// A dialog wider and taller than the window must shrink to the viewport

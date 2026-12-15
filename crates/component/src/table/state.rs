@@ -1489,6 +1489,9 @@ where
         }
 
         // Column selection mode
+        if !self.col_selectable {
+            return;
+        }
         if let Some(col_ix) = self.first_selectable_col() {
             self.select_col(col_ix, true, cx);
         }
@@ -1526,6 +1529,9 @@ where
         }
 
         // Column selection mode
+        if !self.col_selectable {
+            return;
+        }
         let last = self
             .last_selectable_col()
             .unwrap_or_else(|| columns_count.saturating_sub(1));
@@ -1623,6 +1629,9 @@ where
         }
 
         // Column selection mode
+        if !self.col_selectable {
+            return;
+        }
         let selected_col = self.selected_col.unwrap_or(0);
         let new_col = self
             .adjacent_selectable_col(selected_col, false)
@@ -1649,6 +1658,9 @@ where
         }
 
         // Column selection mode
+        if !self.col_selectable {
+            return;
+        }
         let selected_col = self.selected_col.unwrap_or(0);
         let new_col = self
             .adjacent_selectable_col(selected_col, true)
@@ -1880,7 +1892,10 @@ where
         let candidates = match pointer_side {
             Some(ColumnFixed::Left) => 0..scrollable_cols.start,
             Some(ColumnFixed::Right) => scrollable_cols.end..self.col_groups.len(),
-            None => self.calculate_visible_leaf_col_range(scrollable_cols).0,
+            None => {
+                self.calculate_visible_leaf_col_range(scrollable_cols, None)
+                    .0
+            }
         };
 
         // The gap sits after the last candidate column whose center is left of `x`.
@@ -2503,21 +2518,26 @@ where
     /// - `left_spacer_width` is the total width of the off-screen left columns,
     ///   used as a spacer div to keep visible columns at the correct position.
     ///
-    /// On the first frame `self.bounds` is zero, so a fallback that covers all
-    /// columns is returned to avoid a blank header on initial paint.
+    /// On the first frame `self.bounds` is zero. `fallback_width` (the window
+    /// width when rendering) then bounds the range, so the header is painted
+    /// without building every column; with no fallback all columns are used.
     fn calculate_visible_leaf_col_range(
         &self,
         scrollable_cols: Range<usize>,
+        fallback_width: Option<Pixels>,
     ) -> (Range<usize>, Pixels) {
         let (left_columns_count, total_cols) = (scrollable_cols.start, scrollable_cols.end);
 
-        if self.bounds.size.width == px(0.) {
-            return (scrollable_cols, px(0.));
-        }
-
-        let fixed_width =
-            self.fixed_head_cols_bounds.size.width + self.fixed_right_head_cols_bounds.size.width;
-        let available_width = (self.bounds.size.width - fixed_width).max(px(0.));
+        let available_width = if self.bounds.size.width == px(0.) {
+            match fallback_width {
+                Some(width) if width > px(0.) => width,
+                _ => return (scrollable_cols, px(0.)),
+            }
+        } else {
+            let fixed_width = self.fixed_head_cols_bounds.size.width
+                + self.fixed_right_head_cols_bounds.size.width;
+            (self.bounds.size.width - fixed_width).max(px(0.))
+        };
         // The scroll handle offset is negative when scrolled right; negate it
         // to obtain a positive distance from the left edge of the scroll area.
         let scroll_x = (-self.horizontal_scroll_handle.offset().x).max(px(0.));
@@ -2579,8 +2599,10 @@ where
         let total_cols = self.col_groups.len();
         let left_columns_count = scrollable_cols.start;
         let right_columns_start = scrollable_cols.end;
-        let (visible_col_range, left_spacer) =
-            self.calculate_visible_leaf_col_range(scrollable_cols.clone());
+        let (visible_col_range, left_spacer) = self.calculate_visible_leaf_col_range(
+            scrollable_cols.clone(),
+            Some(window.viewport_size().width),
+        );
 
         let layout_len = self.header_layout.len();
         let header_row_height = self.header_row_height();
@@ -2711,31 +2733,12 @@ where
                                     } else {
                                         // Group header rows have far fewer cells (one per group),
                                         // so the cost of rendering all of them is negligible.
-                                        this.children(row_cells.iter().filter_map(|cell| {
-                                            if scrollable_cols.contains(&cell.start_leaf_col_ix) {
-                                                if cell.is_leaf {
-                                                    if let Some(ix) = cell.leaf_col_ix {
-                                                        return Some(
-                                                            self.render_th(ix, window, cx)
-                                                                .into_any_element(),
-                                                        );
-                                                    }
-                                                } else {
-                                                    return Some(
-                                                        self.delegate_mut()
-                                                            .render_group_th(
-                                                                &cell.label,
-                                                                cell.col_span,
-                                                                cell.width,
-                                                                window,
-                                                                cx,
-                                                            )
-                                                            .into_any_element(),
-                                                    );
-                                                }
-                                            }
-                                            None
-                                        }))
+                                        this.children(self.render_group_row(
+                                            &row_cells,
+                                            scrollable_cols.clone(),
+                                            window,
+                                            cx,
+                                        ))
                                         .child(self.delegate.render_last_empty_col(window, cx))
                                     }
                                 })
@@ -2752,8 +2755,63 @@ where
             })
     }
 
-    /// Render the header cells of the fixed columns `cols` pinned to `side`,
-    /// including group header cells that start in `cols`.
+    /// Render a group header row's cells for the part of the header in `cols`.
+    ///
+    /// A group can span across a fixed-column boundary, while each header
+    /// section lays out only its own columns. The group is therefore drawn as
+    /// one segment per section: the segment is as wide as the columns the
+    /// group covers there, and the delegate's cell keeps its full group width
+    /// but is shifted left by the part before the section and clipped. The
+    /// group border and its centered label then continue across the boundary
+    /// instead of repeating or pushing the section wider than its columns.
+    fn render_group_row(
+        &mut self,
+        row_cells: &[HeaderCell],
+        cols: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut items = Vec::new();
+        for cell in row_cells.iter().filter(|cell| !cell.is_leaf) {
+            let start = cell.start_leaf_col_ix.max(cols.start);
+            let end = (cell.start_leaf_col_ix + cell.col_span).min(cols.end);
+            if start >= end {
+                continue;
+            }
+            let width = self.cols_width(start..end);
+            // How much of the group lies left of this section, the amount the
+            // delegate's cell is shifted out of view.
+            let before = self.cols_width(cell.start_leaf_col_ix..start);
+            let th = self.delegate_mut().render_group_th(
+                &cell.label,
+                cell.col_span,
+                cell.width,
+                window,
+                cx,
+            );
+            items.push(
+                div()
+                    .w(width)
+                    .h_full()
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .child(div().ml(-before).h_full().flex_shrink_0().child(th))
+                    .into_any_element(),
+            );
+        }
+        items
+    }
+
+    /// The total width of the columns in `cols`.
+    fn cols_width(&self, cols: Range<usize>) -> Pixels {
+        self.col_groups[cols].iter().map(|group| group.width).sum()
+    }
+
+    /// Render the header cells of the fixed columns `cols` pinned to `side`.
+    ///
+    /// Leaf cells are rendered for the columns in `cols`; group cells are
+    /// rendered as the clipped segments of each group that fall inside it,
+    /// see [`Self::render_group_row`].
     fn render_fixed_head_cols(
         &mut self,
         cols: Range<usize>,
@@ -2792,27 +2850,13 @@ where
                             .border_b_1()
                             .border_color(cx.theme().border)
                             .children(row_cells.iter().filter_map(|cell| {
-                                if !cols.contains(&cell.start_leaf_col_ix) {
+                                if !cell.is_leaf || !cols.contains(&cell.start_leaf_col_ix) {
                                     return None;
                                 }
-
-                                if cell.is_leaf {
-                                    let ix = cell.leaf_col_ix?;
-                                    Some(self.render_th(ix, window, cx).into_any_element())
-                                } else {
-                                    Some(
-                                        self.delegate_mut()
-                                            .render_group_th(
-                                                &cell.label,
-                                                cell.col_span,
-                                                cell.width,
-                                                window,
-                                                cx,
-                                            )
-                                            .into_any_element(),
-                                    )
-                                }
+                                let ix = cell.leaf_col_ix?;
+                                Some(self.render_th(ix, window, cx).into_any_element())
                             }))
+                            .children(self.render_group_row(row_cells, cols.clone(), window, cx))
                     })),
             )
             .children(self.render_fixed_cols_border(side, cx))
@@ -4755,6 +4799,161 @@ mod tests {
                     TableSelection::Column(2),
                     "column selection skips the non-selectable column"
                 );
+            })
+            .unwrap();
+    }
+    struct GroupedFixedDelegate;
+
+    impl TableDelegate for GroupedFixedDelegate {
+        fn columns_count(&self, _: &App) -> usize {
+            4
+        }
+
+        fn rows_count(&self, _: &App) -> usize {
+            1
+        }
+
+        fn column(&self, col_ix: usize, _: &App) -> Column {
+            let column =
+                Column::new(format!("col-{col_ix}"), format!("Col {col_ix}")).width(px(100.));
+            if col_ix == 0 {
+                column.fixed_left()
+            } else {
+                column
+            }
+        }
+
+        fn group_headers(&self, _: &App) -> Option<Vec<Vec<ColumnGroup>>> {
+            // The first group spans the fixed column and the first scrollable
+            // one, so it crosses the fixed header boundary.
+            Some(vec![vec![
+                ColumnGroup::new("First", 2),
+                ColumnGroup::new("Second", 2),
+            ]])
+        }
+
+        fn render_td(
+            &mut self,
+            _: usize,
+            _: usize,
+            _: &mut Window,
+            _: &mut Context<TableState<Self>>,
+        ) -> impl IntoElement {
+            div()
+        }
+    }
+
+    /// A group header spanning a fixed-column boundary is split between the
+    /// fixed header section and the scrolling one. Each section must stay as
+    /// wide as its own columns, or every column after it shifts away from the
+    /// body cells below.
+    #[gpui::test]
+    fn a_group_across_a_fixed_boundary_keeps_header_columns_aligned(cx: &mut TestAppContext) {
+        struct GroupedFixedTable(Entity<TableState<GroupedFixedDelegate>>);
+
+        impl Render for GroupedFixedTable {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(400.))
+                    .h(px(200.))
+                    .child(DataTable::new(&self.0).bordered(false))
+            }
+        }
+
+        cx.update(crate::init);
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            GroupedFixedTable(cx.new(|cx| TableState::new(GroupedFixedDelegate, window, cx)))
+        });
+        let table = view.read_with(cx, |view, _| view.0.clone());
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let table = table.read(cx);
+            assert_eq!(
+                table.fixed_head_cols_bounds.size.width,
+                px(100.),
+                "the fixed section holds one 100px column"
+            );
+            for ix in 0..table.col_groups.len() {
+                assert_eq!(
+                    table.col_groups[ix].bounds.left(),
+                    table.col_groups[0].bounds.left() + table.col_origins[ix],
+                    "header column {ix} must sit above its column"
+                );
+            }
+        });
+    }
+
+    struct KeyboardColumnsDelegate;
+
+    impl TableDelegate for KeyboardColumnsDelegate {
+        fn columns_count(&self, _: &App) -> usize {
+            2
+        }
+
+        fn rows_count(&self, _: &App) -> usize {
+            2
+        }
+
+        fn column(&self, col_ix: usize, _: &App) -> Column {
+            Column::new(format!("col-{col_ix}"), format!("Col {col_ix}"))
+        }
+
+        fn render_td(
+            &mut self,
+            _: usize,
+            _: usize,
+            _: &mut Window,
+            _: &mut Context<TableState<Self>>,
+        ) -> impl IntoElement {
+            div()
+        }
+    }
+
+    /// `col_selectable(false)` takes the column out of the selection, as it
+    /// already does for a header click, so the column keys must not select or
+    /// move one. Row navigation is not column selection and keeps working.
+    #[gpui::test]
+    fn keyboard_column_navigation_honors_col_selectable(cx: &mut TestAppContext) {
+        cx.skip_drawing();
+        let window = cx.add_window(|window, cx| {
+            TableState::new(KeyboardColumnsDelegate, window, cx).col_selectable(false)
+        });
+
+        window
+            .update(cx, |table, window, cx| {
+                table.action_select_next_col(&SelectNextColumn, window, cx);
+                assert_eq!(
+                    table.selection(),
+                    TableSelection::None,
+                    "Right must not select a column when col_selectable is off"
+                );
+
+                table.set_selected_col(1, cx);
+                table.action_select_prev_col(&SelectPrevColumn, window, cx);
+                assert_eq!(
+                    table.selected_col(),
+                    Some(1),
+                    "Left must not move the column selection"
+                );
+                table.action_select_first_column(&SelectFirst, window, cx);
+                assert_eq!(
+                    table.selected_col(),
+                    Some(1),
+                    "Home must not move the column selection"
+                );
+                table.action_select_last_column(&SelectLast, window, cx);
+                assert_eq!(
+                    table.selected_col(),
+                    Some(1),
+                    "End must not move the column selection"
+                );
+
+                // Row selection is not column selection and still works.
+                table.clear_selection(cx);
+                table.action_select_first_column(&SelectFirst, window, cx);
+                assert_eq!(table.selected_row(), Some(0));
+                table.action_select_last_column(&SelectLast, window, cx);
+                assert_eq!(table.selected_row(), Some(1));
             })
             .unwrap();
     }
