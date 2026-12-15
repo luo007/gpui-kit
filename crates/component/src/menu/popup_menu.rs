@@ -6,6 +6,10 @@ use crate::menu::menu_item::MenuItemElement;
 use crate::scroll::ScrollableElement;
 use crate::{ActiveTheme, ElementExt, Icon, IconName, Sizable as _, h_flex, v_flex};
 use crate::{Side, Size, kbd::Kbd};
+#[cfg(not(feature = "gpui-fast"))]
+use gpui::MenuItem as OwnedMenuItem;
+#[cfg(feature = "gpui-fast")]
+use gpui::OwnedMenuItem;
 use gpui::{
     Action, Anchor, AnyElement, App, AppContext, AvailableSpace, Bounds, Context, DismissEvent,
     Edges, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
@@ -13,7 +17,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, WeakEntity, Window, anchored, canvas, deferred, div,
     prelude::FluentBuilder, px, rems,
 };
-use gpui::{ClickEvent, Half, MouseDownEvent, OwnedMenuItem, Point, Subscription};
+use gpui::{ClickEvent, Half, MouseDownEvent, Point, Subscription};
 use gpui_base::{LayoutDirection, LogicalStyledExt as _, TestSupportExt as _};
 
 use std::collections::HashSet;
@@ -1765,7 +1769,6 @@ impl Render for PopupMenu {
 
         v_flex()
             .id("popup-menu")
-            .test_support()
             .role(Role::Menu)
             .when_some(self.accessibility_label.clone(), |this, label| {
                 this.aria_label(label)
@@ -1832,6 +1835,7 @@ impl Render for PopupMenu {
             .when(self.scrollable, |this| {
                 this.vertical_scrollbar(&self.scroll_handle)
             })
+            .test_support()
     }
 }
 

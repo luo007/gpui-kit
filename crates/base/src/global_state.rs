@@ -7,7 +7,11 @@ use std::{
 #[cfg(target_family = "wasm")]
 use web_time::Instant;
 
-use gpui::{App, Bounds, Entity, Global, OwnedMenu, Pixels, Point};
+#[cfg(not(feature = "gpui-fast"))]
+use gpui::Menu as OwnedMenu;
+#[cfg(feature = "gpui-fast")]
+use gpui::OwnedMenu;
+use gpui::{App, Bounds, Entity, Global, Pixels, Point};
 
 use crate::text::TextViewState;
 

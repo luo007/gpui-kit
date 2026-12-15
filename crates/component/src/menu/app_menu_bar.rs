@@ -8,11 +8,15 @@ use crate::{
     menu::PopupMenu,
     scroll::ScrollableMask,
 };
+#[cfg(not(feature = "gpui-fast"))]
+use gpui::Menu as OwnedMenu;
+#[cfg(feature = "gpui-fast")]
+use gpui::OwnedMenu;
 use gpui::{
     App, AppContext as _, ClickEvent, Context, DismissEvent, Entity, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyBinding, MouseButton, OwnedMenu, ParentElement,
-    Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription,
-    Window, anchored, deferred, div, prelude::FluentBuilder, px,
+    InteractiveElement as _, IntoElement, KeyBinding, MouseButton, ParentElement, Render, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, anchored,
+    deferred, div, prelude::FluentBuilder, px,
 };
 
 const CONTEXT: &str = "AppMenuBar";
