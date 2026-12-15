@@ -118,6 +118,15 @@ pub use gpui_macros::{
     test, visibility_style_methods,
 };
 
+/// 从 Kit 根目录和 prelude 导入时使用同一组派生宏。
+pub mod prelude {
+    pub use crate::{IntoElement, Render, VisualContext};
+    #[cfg(not(feature = "gpui-fast"))]
+    pub use ::gpui::prelude::*;
+    #[cfg(feature = "gpui-fast")]
+    pub use ::gpui_fast::prelude::*;
+}
+
 #[doc(hidden)]
 pub use crate as gpui;
 

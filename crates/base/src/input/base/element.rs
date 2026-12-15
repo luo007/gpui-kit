@@ -5888,7 +5888,11 @@ mod tests {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div()
                 .size_full()
-                .child(gutter_icon_in_the_atlas())
+                .map(|this| {
+                    #[cfg(feature = "gpui-fast")]
+                    let this = this.child(gutter_icon_in_the_atlas());
+                    this
+                })
                 .child(match self.1 {
                     Some(gap) => Editor::new(&self.0)
                         .with_line_number_renderer(MeasuredLineNumbers(gap))
@@ -5903,6 +5907,9 @@ mod tests {
         text: &str,
         wrap: bool,
     ) -> (Entity<EditorState>, gpui::WindowHandle<DecorationHarness>) {
+        // GPUI 将内联字节与资源路径分开缓存，测试也必须通过路径加载图标。
+        #[cfg(not(feature = "gpui-fast"))]
+        cx.set_asset_source(GutterAssets);
         cx.update(crate::init);
         let mut editor = None;
         let window = cx.open_window(size(px(240.), px(140.)), |window, cx| {
@@ -5924,6 +5931,22 @@ mod tests {
         gpui::green()
     }
 
+    #[cfg(not(feature = "gpui-fast"))]
+    struct GutterAssets;
+
+    #[cfg(not(feature = "gpui-fast"))]
+    impl gpui::AssetSource for GutterAssets {
+        fn load(&self, path: &str) -> anyhow::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+            const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>"#;
+            Ok((path == GUTTER_ICON_PATH).then_some(std::borrow::Cow::Borrowed(ICON)))
+        }
+
+        fn list(&self, _: &str) -> anyhow::Result<Vec<gpui::SharedString>> {
+            Ok(vec![GUTTER_ICON_PATH.into()])
+        }
+    }
+
+    #[cfg(feature = "gpui-fast")]
     fn gutter_icon_in_the_atlas() -> impl IntoElement {
         gpui::canvas(
             |_, _, _| {},

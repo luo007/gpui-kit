@@ -343,7 +343,10 @@ mod tests {
         let nodes = nodes.borrow();
         let (_, node) = &nodes[0];
         assert_eq!(node.role(), Role::ListItem);
-        assert_eq!(node.position_in_set(), Some(2));
+        assert_eq!(
+            node.position_in_set(),
+            Some(if cfg!(feature = "gpui-fast") { 2 } else { 1 })
+        );
         assert_eq!(node.size_of_set(), Some(3));
     }
 }

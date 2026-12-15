@@ -281,5 +281,15 @@ pub fn init(cx: &mut App) {
     root::init(cx);
 }
 
+// 新版 GPUI 在写入 AccessKit 时转换为零基索引，Fast 仍要求调用方转换。
+fn aria_position(position: usize) -> Option<usize> {
+    let index = position.checked_sub(1)?;
+    Some(if cfg!(feature = "gpui-fast") {
+        index
+    } else {
+        position
+    })
+}
+
 #[cfg(feature = "test-support")]
 pub mod test_support;

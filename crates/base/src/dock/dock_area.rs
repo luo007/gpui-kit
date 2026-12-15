@@ -1597,7 +1597,13 @@ impl DockArea {
         };
         pane.dock.begin_resize();
         let was_open = pane.dock.is_open();
-        if placement != DockPlacement::Center && pane.dock.is_collapsible() && size < min_dock {
+        // 侧栏只有保留可点击的折叠条时才允许拖动关闭，避免默认布局失去恢复入口。
+        let can_snap_closed = match placement {
+            DockPlacement::Bottom => true,
+            DockPlacement::Left | DockPlacement::Right => closed_extent > px(0.),
+            DockPlacement::Center => false,
+        };
+        if can_snap_closed && pane.dock.is_collapsible() && size < min_dock {
             if size > closed_extent {
                 pane.dock.set_open(true);
             }

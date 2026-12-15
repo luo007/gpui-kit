@@ -1383,7 +1383,11 @@ mod measurement_tests {
                         element.write_a11y_info(&mut node);
                         assert_eq!(
                             node.position_in_set(),
-                            Some(position),
+                            Some(if cfg!(feature = "gpui-fast") {
+                                position
+                            } else {
+                                position - 1
+                            }),
                             "position of {index}"
                         );
                         assert_eq!(node.size_of_set(), Some(5), "set size for {index}");

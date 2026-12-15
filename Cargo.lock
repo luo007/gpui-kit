@@ -3621,7 +3621,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3637,13 +3637,13 @@ dependencies = [
  "futures-concurrency",
  "getrandom 0.3.4",
  "gpui-macros",
- "gpui_bench_metrics 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
- "gpui_http_client 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
- "gpui_refineable 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_bench_metrics 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
+ "gpui_http_client 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
+ "gpui_refineable 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "gpui_scheduler",
- "gpui_shared_string 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
- "gpui_sum_tree 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
- "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_shared_string 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
+ "gpui_sum_tree 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
+ "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "hdrhistogram",
  "heapless",
  "icu_segmenter",
@@ -3705,7 +3705,7 @@ dependencies = [
  "gpui-fast-platform",
  "gpui-pre-macros",
  "gpui_platform",
- "gpui_sum_tree 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_sum_tree 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "html5ever 0.27.0",
  "image",
  "indoc",
@@ -3786,7 +3786,7 @@ dependencies = [
  "gpui-pre-macros",
  "gpui_platform",
  "gpui_platform_apple",
- "gpui_sum_tree 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_sum_tree 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "indoc",
  "itertools 0.14.0",
  "jiff 1.0.0",
@@ -4374,7 +4374,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -4470,7 +4470,7 @@ dependencies = [
 [[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "anyhow",
  "criterion",
@@ -4493,7 +4493,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4522,7 +4522,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4540,7 +4540,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -4556,7 +4556,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "anyhow",
  "async-task",
@@ -4570,7 +4570,7 @@ dependencies = [
  "etagere",
  "futures",
  "gpui",
- "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "image",
  "libc",
  "log",
@@ -4594,7 +4594,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -4615,7 +4615,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -4629,9 +4629,9 @@ dependencies = [
  "filedescriptor",
  "futures",
  "gpui",
- "gpui_http_client 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_http_client 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "gpui_renderer_wgpu",
- "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "libc",
  "log",
  "memmap2",
@@ -4658,7 +4658,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -4674,7 +4674,7 @@ dependencies = [
  "gpui",
  "gpui_platform_apple",
  "gpui_scheduler",
- "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "image",
  "itertools 0.14.0",
  "log",
@@ -4697,17 +4697,17 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "anyhow",
  "async-channel",
  "console_error_panic_hook",
  "futures",
  "gpui",
- "gpui_http_client 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_http_client 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "gpui_renderer_wgpu",
  "gpui_scheduler",
- "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "js-sys",
  "log",
  "parking_lot",
@@ -4727,7 +4727,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -4738,7 +4738,7 @@ dependencies = [
  "gpui",
  "gpui_renderer_d3d11",
  "gpui_scheduler",
- "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "image",
  "itertools 0.14.0",
  "log",
@@ -4766,21 +4766,21 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
- "gpui_derive_refineable 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_derive_refineable 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
 ]
 
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "anyhow",
  "etagere",
  "find-msvc-tools",
  "gpui",
- "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "image",
  "itertools 0.14.0",
  "log",
@@ -4791,14 +4791,14 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "anyhow",
  "bytemuck",
  "cosmic-text",
  "etagere",
  "gpui",
- "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7)",
+ "gpui_util 0.3.0 (git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98)",
  "image",
  "itertools 0.14.0",
  "js-sys",
@@ -4819,7 +4819,7 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "async-task",
  "backtrace",
@@ -4845,7 +4845,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "schemars",
  "serde",
@@ -4865,7 +4865,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "heapless",
  "rayon",
@@ -4886,7 +4886,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/luo007/gpui.git?rev=1d393b48812f8ac1ec1cd219d29303c31022e9f7#1d393b48812f8ac1ec1cd219d29303c31022e9f7"
+source = "git+https://github.com/luo007/gpui.git?rev=141111c91bb09976f7ca0ce0f04740f605660f98#141111c91bb09976f7ca0ce0f04740f605660f98"
 dependencies = [
  "anyhow",
  "log",
