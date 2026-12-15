@@ -1774,7 +1774,6 @@ impl Render for PopupMenu {
                 this.aria_label(label)
             })
             .key_context(CONTEXT)
-            .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::select_up))
             .on_action(cx.listener(Self::select_down))
             .on_action(cx.listener(Self::select_left))
@@ -1835,7 +1834,9 @@ impl Render for PopupMenu {
             .when(self.scrollable, |this| {
                 this.vertical_scrollbar(&self.scroll_handle)
             })
+            // 先为滚动层绑定原始元素，再由测试包装记录焦点句柄。
             .test_support()
+            .track_focus(&self.focus_handle)
     }
 }
 
